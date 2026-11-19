@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from collections import deque
 import math
-from typing import Any
+from typing import Any, Iterable
 
 import numpy as np
 from scipy import sparse
@@ -656,4 +656,308 @@ def run_scenario(
         "exposed_aegl2_pct": exposed_pct,
         "cleared_border_pct": cleared_border_pct,
         "agents": agents,
+    }
+
+
+def _init_pedestrians_batch(
+    fluid_mask: np.ndarray,
+    dx: float,
+    k_seeds: int,
+    n_agents: int,
+    seed_list: list[int],
+    src_xy: tuple[float, float],
+    min_dist_from_src_m: float = 25.0,
+) -> dict[str, np.ndarray]:
+    """Initialize K independent pedestrian ensembles of size n_agents."""
+    ny, nx = fluid_mask.shape
+    open_cells = np.argwhere(fluid_mask)
+    cx = (open_cells[:, 1] + 0.5) * dx
+    cy = (open_cells[:, 0] + 0.5) * dx
+    valid = open_cells[np.hypot(cx - src_xy[0], cy - src_xy[1]) >= min_dist_from_src_m]
+    if len(valid) >= n_agents:
+        open_cells = valid
+
+    px = np.empty((k_seeds, n_agents), dtype=np.float32)
+    py = np.empty((k_seeds, n_agents), dtype=np.float32)
+    speeds = np.empty((k_seeds, n_agents), dtype=np.float32)
+    react_delays = np.empty((k_seeds, n_agents), dtype=np.float32)
+
+    for k, sd in enumerate(seed_list):
+        rng_k = np.random.default_rng(sd + 10000)
+        chosen = open_cells[rng_k.integers(0, len(open_cells), size=n_agents)]
+        jx = rng_k.uniform(-0.35 * dx, 0.35 * dx, size=n_agents)
+        jy = rng_k.uniform(-0.35 * dx, 0.35 * dx, size=n_agents)
+        px[k] = np.clip((chosen[:, 1] + 0.5) * dx + jx, 0.5 * dx, (nx - 0.5) * dx)
+        py[k] = np.clip((chosen[:, 0] + 0.5) * dx + jy, 0.5 * dx, (ny - 0.5) * dx)
+        speeds[k] = np.clip(rng_k.normal(1.35, 0.18, size=n_agents), 0.8, 2.0)
+        react_delays[k] = rng_k.uniform(4.0, 20.0, size=n_agents)
+
+    return {
+        "x": px,
+        "y": py,
+        "speed": speeds,
+        "react_delay": react_delays,
+        "alert_timer": np.zeros((k_seeds, n_agents), dtype=np.float32),
+        "evacuating": np.zeros((k_seeds, n_agents), dtype=bool),
+        "safe": np.zeros((k_seeds, n_agents), dtype=bool),
+        "exposed_aegl2": np.zeros((k_seeds, n_agents), dtype=bool),
+    }
+
+
+def _step_pedestrians_batch(
+    agents: dict[str, np.ndarray],
+    C_ppm: np.ndarray,
+    fluid_mask: np.ndarray,
+    dx: float,
+    dt_ped: float,
+    src_xy: tuple[float, float],
+    upwind_vec: tuple[float, float],
+    k_idx: np.ndarray,
+) -> None:
+    """Vectorized (K, n_agents) pedestrian sensing, gradient evasion, and wall sliding."""
+    ny, nx = fluid_mask.shape
+    lx = np.float32(nx * dx)
+    ly = np.float32(ny * dx)
+    x = agents["x"]
+    y = agents["y"]
+
+    ix = np.clip((x / dx).astype(np.int32), 0, nx - 1)
+    iy = np.clip((y / dx).astype(np.int32), 0, ny - 1)
+    local_ppm = C_ppm[k_idx, iy, ix]
+
+    agents["exposed_aegl2"] |= (~agents["safe"]) & (local_ppm >= AEGL2_PPM)
+    dist_src = np.hypot(x - src_xy[0], y - src_xy[1])
+    triggered = (local_ppm >= AEGL1_PPM) | (dist_src < 140.0)
+    agents["alert_timer"] = np.where(triggered, agents["alert_timer"] + dt_ped, agents["alert_timer"])
+    agents["evacuating"] |= (~agents["safe"]) & (agents["alert_timer"] >= agents["react_delay"])
+
+    ix_l = np.clip(ix - 1, 0, nx - 1)
+    ix_r = np.clip(ix + 1, 0, nx - 1)
+    iy_d = np.clip(iy - 1, 0, ny - 1)
+    iy_u = np.clip(iy + 1, 0, ny - 1)
+    grad_x = -(C_ppm[k_idx, iy, ix_r] - C_ppm[k_idx, iy, ix_l]) / np.float32(2.0 * dx)
+    grad_y = -(C_ppm[k_idx, iy_u, ix] - C_ppm[k_idx, iy_d, ix]) / np.float32(2.0 * dx)
+
+    g_norm = np.hypot(grad_x, grad_y)
+    dir_x = np.where(g_norm > 1e-3, grad_x / np.maximum(g_norm, 1e-9), np.float32(upwind_vec[0]))
+    dir_y = np.where(g_norm > 1e-3, grad_y / np.maximum(g_norm, 1e-9), np.float32(upwind_vec[1]))
+
+    to_edge_x = np.where(x < np.float32(0.5) * lx, np.float32(-1.0), np.float32(1.0))
+    to_edge_y = np.where(y < np.float32(0.5) * ly, np.float32(-1.0), np.float32(1.0))
+    dist_x = np.minimum(x, lx - x)
+    dist_y = np.minimum(y, ly - y)
+    edge_x = np.where(dist_x <= dist_y, to_edge_x, np.float32(0.0))
+    edge_y = np.where(dist_y < dist_x, to_edge_y, np.float32(0.0))
+
+    move_x = np.float32(0.65) * dir_x + np.float32(0.35) * edge_x + np.float32(0.15 * upwind_vec[0])
+    move_y = np.float32(0.65) * dir_y + np.float32(0.35) * edge_y + np.float32(0.15 * upwind_vec[1])
+    m_norm = np.maximum(np.hypot(move_x, move_y), np.float32(1e-9))
+    move_x /= m_norm
+    move_y /= m_norm
+
+    active = agents["evacuating"] & (~agents["safe"])
+    step_dist = agents["speed"] * np.float32(dt_ped)
+    cand_x = x + np.where(active, move_x * step_dist, np.float32(0.0))
+    cand_y = y + np.where(active, move_y * step_dist, np.float32(0.0))
+
+    reached_border = (cand_x <= 10.0) | (cand_x >= lx - 10.0) | (cand_y <= 10.0) | (cand_y >= ly - 10.0)
+    agents["safe"] |= active & reached_border & (local_ppm < AEGL2_PPM)
+
+    cand_x = np.clip(cand_x, np.float32(0.5 * dx), lx - np.float32(0.5 * dx))
+    cand_y = np.clip(cand_y, np.float32(0.5 * dx), ly - np.float32(0.5 * dx))
+
+    c_ix = np.clip((cand_x / dx).astype(np.int32), 0, nx - 1)
+    c_iy = np.clip((cand_y / dx).astype(np.int32), 0, ny - 1)
+    free_both = fluid_mask[c_iy, c_ix]
+    free_x = fluid_mask[iy, c_ix]
+    free_y = fluid_mask[c_iy, ix]
+
+    new_x = np.where(free_both, cand_x, np.where(free_x, cand_x, x))
+    new_y = np.where(free_both, cand_y, np.where(free_y, cand_y, y))
+    still_moving = active & (~agents["safe"])
+    agents["x"] = np.where(still_moving, new_x, x)
+    agents["y"] = np.where(still_moving, new_y, y)
+
+
+def run_ensemble_batch(
+    building_mask: np.ndarray,
+    uE: np.ndarray,
+    vE: np.ndarray,
+    uN: np.ndarray,
+    vN: np.ndarray,
+    src_ij: tuple[int, int],
+    rec_ij: tuple[int, int],
+    wind_speed_ms: float,
+    wind_dir_deg: float,
+    leak_rate_kgs: float,
+    diffusivity_m2s: float,
+    temp_c: float = 29.0,
+    pressure_hpa: float = 1011.0,
+    sigma_u: float = 0.0,
+    sigma_theta_deg: float = 10.0,
+    tau_l_s: float = 12.0,
+    dx: float = 5.0,
+    duration_s: float = 120.0,
+    mixing_height_m: float = DEFAULT_MIXING_HEIGHT_M,
+    cfl_safety: float = 0.70,
+    seeds: Iterable[int] = range(100, 150),
+    n_agents: int = 120,
+    gust_update_s: float = 0.5,
+) -> dict[str, Any]:
+    """Run K seeds simultaneously in a 3D batched NumPy float32 solver with precomputed coefficients."""
+    seed_list = list(seeds)
+    k_seeds = len(seed_list)
+    clean_b = remove_enclosed_fluid_pockets(building_mask)
+    fluid_mask = clean_b == 0
+    ny, nx = clean_b.shape
+    ppm_factor = compute_ppm_factor(temp_c, pressure_hpa)
+
+    max_speed = max(wind_speed_ms + 2.5 * sigma_u, 0.5)
+    u_bound, v_bound = combine_wind_basis(uE, vE, uN, vN, max_speed, wind_dir_deg)
+    dt_max = compute_stable_dt(u_bound, v_bound, diffusivity_m2s, dx, cfl_safety=cfl_safety)
+    steps_target = max(1, int(math.ceil(duration_s / dt_max)))
+    steps_per_outer = max(1, int(round(gust_update_s / dt_max)))
+    n_outer = max(1, int(math.ceil(steps_target / steps_per_outer)))
+    n_total = n_outer * steps_per_outer
+    dt = duration_s / n_total
+    dt_outer = steps_per_outer * dt
+
+    uE32 = np.asarray(uE, dtype=np.float32)
+    vE32 = np.asarray(vE, dtype=np.float32)
+    uN32 = np.asarray(uN, dtype=np.float32)
+    vN32 = np.asarray(vN, dtype=np.float32)
+    int_x = (fluid_mask[:, :-1] & fluid_mask[:, 1:]).astype(np.float32)
+    int_y = (fluid_mask[:-1, :] & fluid_mask[1:, :]).astype(np.float32)
+    f_l = fluid_mask[:, 0].astype(np.float32)
+    f_r = fluid_mask[:, -1].astype(np.float32)
+    f_b = fluid_mask[0, :].astype(np.float32)
+    f_t = fluid_mask[-1, :].astype(np.float32)
+
+    d_dx = np.float32(diffusivity_m2s / dx)
+    dt_dx = np.float32(dt / dx)
+    src_i, src_j = src_ij
+    rec_i, rec_j = rec_ij
+    src_add = np.float32(((leak_rate_kgs * 1e6) / (dx * dx * mixing_height_m)) * dt)
+
+    C = np.zeros((k_seeds, ny, nx), dtype=np.float32)
+    fx = np.zeros((k_seeds, ny, nx + 1), dtype=np.float32)
+    fy = np.zeros((k_seeds, ny + 1, nx), dtype=np.float32)
+
+    u_prime = np.zeros(k_seeds, dtype=np.float64)
+    th_prime = np.zeros(k_seeds, dtype=np.float64)
+    rng_batch = np.random.default_rng(seed_list[0] if seed_list else 42)
+    decay = math.exp(-dt_outer / max(tau_l_s, 1e-6))
+    std_scale = math.sqrt(max(1.0 - decay * decay, 0.0))
+
+    ux0, uy0 = met_wind_to_cartesian(1.0, wind_dir_deg)
+    agents = None
+    k_idx = np.arange(k_seeds)[:, None]
+    if n_agents > 0:
+        agents = _init_pedestrians_batch(
+            fluid_mask, dx, k_seeds, n_agents, seed_list, ((src_i + 0.5) * dx, (src_j + 0.5) * dx)
+        )
+
+    peak_ppm = np.zeros(k_seeds, dtype=np.float64)
+    aegl1_arr = np.full(k_seeds, np.nan, dtype=np.float64)
+    aegl2_arr = np.full(k_seeds, np.nan, dtype=np.float64)
+    idlh_arr = np.full(k_seeds, np.nan, dtype=np.float64)
+
+    def _build_coeffs(ux_vec: np.ndarray, uy_vec: np.ndarray):
+        ux32 = ux_vec.astype(np.float32)[:, None, None]
+        uy32 = uy_vec.astype(np.float32)[:, None, None]
+        u = ux32 * uE32 + uy32 * uN32
+        v = ux32 * vE32 + uy32 * vN32
+        u_ix = u[:, :, 1:-1]
+        v_iy = v[:, 1:-1, :]
+        ax_l = (np.maximum(u_ix, 0.0) + d_dx) * int_x
+        ax_r = (np.minimum(u_ix, 0.0) - d_dx) * int_x
+        ay_b = (np.maximum(v_iy, 0.0) + d_dx) * int_y
+        ay_t = (np.minimum(v_iy, 0.0) - d_dx) * int_y
+        ul_o = np.minimum(u[:, :, 0], 0.0) * f_l
+        ur_o = np.maximum(u[:, :, -1], 0.0) * f_r
+        vb_o = np.minimum(v[:, 0, :], 0.0) * f_b
+        vt_o = np.maximum(v[:, -1, :], 0.0) * f_t
+        return ax_l, ax_r, ay_b, ay_t, ul_o, ur_o, vb_o, vt_o
+
+    if sigma_u <= 0.0:
+        ux_det, uy_det = met_wind_to_cartesian(wind_speed_ms, wind_dir_deg)
+        coeffs = _build_coeffs(np.full(k_seeds, ux_det), np.full(k_seeds, uy_det))
+
+    t_cur = 0.0
+    src_open = bool(fluid_mask[src_j, src_i])
+    for _ in range(n_outer):
+        if sigma_u > 0.0:
+            u_prime = u_prime * decay + sigma_u * std_scale * rng_batch.standard_normal(k_seeds)
+            th_prime = th_prime * decay + sigma_theta_deg * std_scale * rng_batch.standard_normal(k_seeds)
+            eff_speed = np.clip(wind_speed_ms + u_prime, 0.1, max_speed)
+            eff_dir = np.deg2rad((wind_dir_deg + th_prime) % 360.0)
+            coeffs = _build_coeffs(-eff_speed * np.sin(eff_dir), -eff_speed * np.cos(eff_dir))
+
+        ax_l, ax_r, ay_b, ay_t, ul_o, ur_o, vb_o, vt_o = coeffs
+        for _ in range(steps_per_outer):
+            t_cur += dt
+            fx[:, :, 1:-1] = ax_l * C[:, :, :-1] + ax_r * C[:, :, 1:]
+            fy[:, 1:-1, :] = ay_b * C[:, :-1, :] + ay_t * C[:, 1:, :]
+            fx[:, :, 0] = ul_o * C[:, :, 0]
+            fx[:, :, -1] = ur_o * C[:, :, -1]
+            fy[:, 0, :] = vb_o * C[:, 0, :]
+            fy[:, -1, :] = vt_o * C[:, -1, :]
+            C -= dt_dx * ((fx[:, :, 1:] - fx[:, :, :-1]) + (fy[:, 1:, :] - fy[:, :-1, :]))
+            if src_open:
+                C[:, src_j, src_i] += src_add
+
+            rec_now = C[:, rec_j, rec_i].astype(np.float64) * ppm_factor
+            peak_ppm = np.maximum(peak_ppm, rec_now)
+            m1 = np.isnan(aegl1_arr) & (rec_now >= AEGL1_PPM)
+            if np.any(m1):
+                aegl1_arr[m1] = t_cur
+            m2 = np.isnan(aegl2_arr) & (rec_now >= AEGL2_PPM)
+            if np.any(m2):
+                aegl2_arr[m2] = t_cur
+            m3 = np.isnan(idlh_arr) & (rec_now >= IDLH_PPM)
+            if np.any(m3):
+                idlh_arr[m3] = t_cur
+
+        if agents is not None:
+            _step_pedestrians_batch(
+                agents,
+                C * np.float32(ppm_factor),
+                fluid_mask,
+                dx,
+                dt_outer,
+                ((src_i + 0.5) * dx, (src_j + 0.5) * dx),
+                (-ux0, -uy0),
+                k_idx,
+            )
+
+    final_rec = C[:, rec_j, rec_i].astype(np.float64) * ppm_factor
+    if agents is not None:
+        safe_pct = 100.0 * np.mean(agents["safe"] | (~agents["exposed_aegl2"]), axis=1)
+    else:
+        safe_pct = np.full(k_seeds, 100.0, dtype=np.float64)
+
+    ci_scale = (1.96 / math.sqrt(k_seeds)) if k_seeds > 1 else 0.0
+    mean_pk = float(np.mean(peak_ppm))
+    ci_pk = float(np.std(peak_ppm, ddof=1) * ci_scale) if k_seeds > 1 else 0.0
+    mean_sf = float(np.mean(safe_pct))
+    ci_sf = float(np.std(safe_pct, ddof=1) * ci_scale) if k_seeds > 1 else 0.0
+
+    return {
+        "dt": float(dt),
+        "n_steps": int(n_total),
+        "n_outer": int(n_outer),
+        "steps_per_outer": int(steps_per_outer),
+        "ppm_factor": float(ppm_factor),
+        "peak_receptor_ppm": peak_ppm,
+        "final_receptor_ppm": final_rec,
+        "mean_peak_ppm": mean_pk,
+        "ci95_peak_ppm": ci_pk,
+        "safe_unexposed_pct": safe_pct,
+        "mean_safe_pct": mean_sf,
+        "ci95_safe_pct": ci_sf,
+        "aegl1_arrival_s": aegl1_arr,
+        "aegl2_arrival_s": aegl2_arr,
+        "idlh_arrival_s": idlh_arr,
+        "breached_aegl1_frac": float(np.mean(~np.isnan(aegl1_arr))),
+        "breached_aegl2_frac": float(np.mean(~np.isnan(aegl2_arr))),
     }
