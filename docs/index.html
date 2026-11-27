@@ -46,7 +46,11 @@
       </div>
 
       <div class="control-group">
-        <div class="section-title">2. Atmospheric &amp; Release Parameters</div>
+        <div class="section-header-row">
+          <div class="section-title">2. Atmospheric &amp; Release Parameters</div>
+          <span class="source-pill era5" id="paramSourcePill" title="Meteorological sliders match the selected 2024 ERA5 hour">ERA5 Real Data</span>
+          <button id="resetEra5Btn" class="reset-era5-btn hidden" type="button" title="Restore meteorological sliders to the current ERA5 hour">Reset</button>
+        </div>
         <label class="field-label" for="windSpeed">
           <span>Wind Speed (U₀)</span>
           <span class="val" id="windSpeedVal">5.0 m/s</span>
@@ -163,7 +167,7 @@
       <h3>How to Use &amp; Try This</h3>
       <ul>
         <li><strong>Basic run:</strong> Pick a city &amp; weather regime, then click <strong>Start</strong>, <strong>Pause</strong>, or <strong>Reset</strong>.</li>
-        <li><strong>Try Scenario 1 (Coastal vs. Highland Inversion):</strong> Select <em>Kandy City Centre</em> + <em>Calm Morning Inversion</em> at <code>06:00 SLT</code> and compare peak concentrations and safe evacuation rates against <em>Colombo Fort</em> + <em>SW Monsoon High-Wind</em> at <code>15:00 SLT</code>.</li>
+        <li><strong>Try Scenario 1 (Coastal vs. Highland Calm vs. Monsoon):</strong> Select <em>Kandy City Centre</em> + <em>Low-Wind Calm Day</em> at <code>06:00 SLT</code> and compare peak concentrations and safe evacuation rates against <em>Colombo Fort</em> + <em>SW Monsoon Windy Day</em> at <code>15:00 SLT</code>.</li>
         <li><strong>Try Scenario 2 (Canyon Relocation):</strong> Toggle <em>Click Map: Move Leak</em> and click inside a narrow corridor in Colombo Fort to see street channeling trap or redirect the plume.</li>
         <li><strong>Consistency Check:</strong> Click <strong>Run Benchmark Check</strong> to verify the client-side JS solver matches the Python reference within &plusmn;5.0%.</li>
       </ul>

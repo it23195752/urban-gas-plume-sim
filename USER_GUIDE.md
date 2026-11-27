@@ -43,22 +43,22 @@ This guide explains how to launch, operate, and interpret the client-side intera
 
 | Preset Regime | Date (2024) | Featured Hour | Physical Meaning |
 | :--- | :---: | :---: | :--- |
-| **Calm Morning Inversion** | `2024-11-16` | `06:00 SLT` | Weak winds ($0.74\text{–}1.65\text{ m/s}$), stable Pasquill Class F diffusivity ($0.86\text{–}1.05\text{ m}^2/\text{s}$), low mechanical mixing. |
-| **Dry-Season Sea Breeze** | `2024-03-04` | `14:00 SLT` | Strong solar heating ($>700\text{ W/m}^2$ onshore cycle) driving coastal breezy dispersion across Colombo and Malabe. |
-| **SW Monsoon High-Wind** | `2024-05-22` | `15:00 SLT` | Strong southwest winds ($7.46\text{–}9.14\text{ m/s}$, $\sigma_u \approx 3.4\text{–}3.5\text{ m/s}$) driving fast corridor transport and peak downstream impacts. |
-| **NE Monsoon Reversal** | `2024-12-15` | `13:00 SLT` | Reversed northeast winds directing releases opposite to the northeast receptor corridor. |
+| **Low-Wind Calm Day** | `2024-11-16` | `06:00 SLT` | Weak winds ($0.74\text{–}1.65\text{ m/s}$), stable Pasquill Class F diffusivity ($0.86\text{–}1.05\text{ m}^2/\text{s}$), low mechanical mixing. |
+| **Clear Sea-Breeze Day** | `2024-03-04` | `14:00 SLT` | Strong solar heating ($>700\text{ W/m}^2$ onshore cycle) driving coastal breezy dispersion across Colombo and Malabe. |
+| **SW Monsoon Windy Day** | `2024-05-22` | `15:00 SLT` | Strong southwest winds ($7.46\text{–}9.14\text{ m/s}$, $\sigma_u \approx 3.4\text{–}3.5\text{ m/s}$) driving fast corridor transport and peak downstream impacts. |
+| **NE Monsoon Reversal Day** | `2024-12-15` | `13:00 SLT` | Reversed northeast winds directing releases opposite to the northeast receptor corridor. |
 
 ---
 
 ## 4. Recommended "Try This" Scenarios
 
 1. **Urban Street-Canyon Amplification (SW Monsoon):**
-   - Select **Colombo Fort**, **SW Monsoon High-Wind (`2024-05-22`)**, hour **`15:00 SLT`**, and click **Start**.
+   - Select **Colombo Fort**, **SW Monsoon Windy Day (`2024-05-22`)**, hour **`15:00 SLT`**, and click **Start**.
    - Watch streamline particles deflect around dense Fort buildings and channel plasma concentrations down York St Corridor. Around `23–25 s`, the receptor breaches **220 ppm (AEGL-2)** and climbs toward `~4,760 ppm` (with ~74%–87% of pedestrians remaining unexposed depending on elapsed evacuation).
    - Switch to **Open Field (Flat Baseline)** under the identical weather preset to verify that unobstructed flat terrain yields lower downwind peak concentration (`~3,471 ppm` in 50-seed averages) and higher evacuation clearance (`83.4%`).
 
 2. **Altitude & Diurnal Time-Travel Comparison (Highland vs. Coast):**
-   - Select **Kandy City Centre (505 m ASL)** and **Calm Morning Inversion (`2024-11-16`)**.
+   - Select **Kandy City Centre (505 m ASL)** and **Low-Wind Calm Day (`2024-11-16`)**.
    - Slowly drag the **Hour of Day** slider from **`06:00 SLT`** (`950.1 hPa`, calm light wind) to **`15:00 SLT`** (`1000+` W/m² daytime warming and shifted breeze). Notice how the **Altitude / Molar Vol** card updates from sea level (`~24.9 L/mol`) to highland (`~26.0+ L/mol`), reflecting lower air density and proportionally higher volumetric ppm exposure.
 
 3. **Notebook Verification Parity Check:**

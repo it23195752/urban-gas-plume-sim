@@ -527,9 +527,30 @@ function applySiteAndWeather(snapToFeaturedHour = false) {
   $("presetSummary").textContent = wp ? `${wp.date} ${String(model.hour).padStart(2, "0")}:00 SLT — ${wp.summary}` : "";
 
   syncSliderReadouts();
+  setParamSourceMode("era5");
   model.resetSimulation();
   updateOutputs();
   refreshChart();
+}
+
+function setParamSourceMode(mode) {
+  const pill = $("paramSourcePill");
+  const resetBtn = $("resetEra5Btn");
+  if (!pill || !resetBtn) return;
+  pill.classList.remove("era5", "override", "benchmark");
+  if (mode === "override") {
+    pill.classList.add("override");
+    pill.textContent = "Manual Override";
+    resetBtn.classList.remove("hidden");
+  } else if (mode === "benchmark") {
+    pill.classList.add("benchmark");
+    pill.textContent = "Benchmark Ref";
+    resetBtn.classList.remove("hidden");
+  } else {
+    pill.classList.add("era5");
+    pill.textContent = "ERA5 Real Data";
+    resetBtn.classList.add("hidden");
+  }
 }
 
 function syncSliderReadouts() {
@@ -596,6 +617,7 @@ function runBenchmarkCheck() {
   $("metaTemp").textContent = `${BENCHMARK.tempC.toFixed(1)} °C / Bench`;
   $("metaStab").textContent = "Benchmark";
   syncSliderReadouts();
+  setParamSourceMode("benchmark");
 
   model.resetSimulation(BENCHMARK.durationS);
   const nSteps = Math.round(BENCHMARK.durationS / model.dt);
@@ -639,8 +661,20 @@ function wireEvents() {
     refreshChart();
   };
   ["windSpeed", "windDir", "leakRate", "diffusivity", "gustSigma"].forEach((id) => {
-    $(id).addEventListener("input", syncSliderReadouts);
-    $(id).addEventListener("change", onParamChange);
+    $(id).addEventListener("input", () => {
+      syncSliderReadouts();
+      if (id !== "leakRate") setParamSourceMode("override");
+    });
+    $(id).addEventListener("change", () => {
+      if (id !== "leakRate") setParamSourceMode("override");
+      onParamChange();
+    });
+  });
+
+  $("resetEra5Btn").addEventListener("click", () => {
+    running = false;
+    $("startPauseBtn").textContent = "Start";
+    applySiteAndWeather(false);
   });
 
   $("startPauseBtn").addEventListener("click", () => {

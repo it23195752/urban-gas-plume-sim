@@ -29,7 +29,7 @@ This simulator answers:
 ## Quick Start
 
 ### 1. Run in Google Colab (Zero Local Setup)
-Click the **Open in Colab** badge above and select **Runtime → Run all**. The first cell automatically downloads `data/presets_bundle.json` if running outside a cloned checkout and executes all four automated `assert` verification checks, 800 coupled 50-seed Monte Carlo simulations, sensitivity sweeps, and vectorization benchmarks in **under 2 minutes**.
+Click the **Open in Colab** badge above and select **Runtime → Run all**. The first cell automatically downloads `data/presets_bundle.json` if running outside a cloned checkout and executes all four automated `assert` verification checks, 800 coupled 50-seed Monte Carlo simulations, sensitivity sweeps, and vectorization benchmarks in **~2.7 minutes** on a standard 2-vCPU Colab VM (**~1.9 minutes** locally).
 
 ### 2. Run Locally (Python 3.10+)
 ```bash
@@ -109,7 +109,7 @@ This project integrates numerical partial differential equation solvers (conserv
 
 1. **Street-Canyon Amplification:** Under aligned SW monsoon winds, Colombo Fort's tight building corridors ($\lambda_p = 0.359$) elevate peak downwind receptor concentration by **+37.1%** over the unobstructed Open Field (`4760.3` vs. `3471.3 ppm`) and cut whole-district safe evacuation clearance by **9.3 percentage points** (`74.1%` vs. `83.4%`). Conversely, under NE monsoon or morning inversion wind bearings pointing away from the NE sensor, receptor exposures drop to `0.0 ppm`, while physical obstacle congestion still lowers whole-district evacuation safety relative to open ground (`88.9%–93.5%` vs. `97.4%`).
 2. **Directional Sensitivity & Altitude Effect:** One-at-a-time and 16-angle polar sweeps confirm that a $\pm 20^\circ$ wind-direction shift swings downwind receptor exposure by **$+31.6\% / -99.3\%$**, while highland Kandy ($\sim 954.3\text{ hPa}$) increases volumetric ppm concentration by **+5.9%** relative to sea level (`1013 hPa`) for the same gas mass density.
-3. **Performance Engineering:** Replacing pure nested Python loops with 2D NumPy slice vectorization achieves **`90.8×`** speedup at $80\times 80$ and **`119.5×`** at $128\times 128$ (`61.61 Mcell/s`), and batching all 50 stochastic seeds in 3D `float32` tensors cuts the 50-seed Colombo SW Monsoon ensemble from `~76.1 s` to **`3.47 s`** (**`21.9×`** batching speedup), allowing all 800 stochastic scenarios to finish in **`29.8 s`**.
+3. **Performance Engineering:** Replacing pure nested Python loops with 2D NumPy slice vectorization achieves **`94.2×`** speedup at $80\times 80$ and **`110.8×`** peak slicing at $100\times 100$ (`40.06 Mcell/s`) on a live 2-vCPU Google Colab Xeon VM (**`119.5×`** at $128\times 128$, `61.61 Mcell/s` on a local Apple Silicon workstation). Compounding slicing with 3D `float32` seed batching yields **`17.9×`** batch speedup on Colab (`~154.0 s` $\to$ `8.62 s`; **`21.9×`** locally: `~76.1 s` $\to$ `3.47 s`), finishing all 800 stochastic runs in **`81.0 s`** on live Colab (**`29.8 s`** locally) for an end-to-end 20-cell execution time of **`2m 42s`** on Colab (**`1m 54s`** locally).
 
 ### Limitations & Future Work
 - **Depth-averaged 2D canopy:** Assumes uniform $10\text{ m}$ vertical mixing; dense-gas gravity slumping ($\text{Cl}_2$) or buoyant thermal rise require 3D or shallow-water two-layer extensions.

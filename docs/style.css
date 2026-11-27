@@ -84,6 +84,66 @@ main {
   color: var(--accent);
 }
 
+.section-header-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.section-header-row .section-title {
+  margin: 0;
+  margin-right: auto;
+}
+
+.source-pill {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.source-pill.era5 {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+  border: 1px solid rgba(52, 211, 153, 0.35);
+}
+
+.source-pill.override {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+  border: 1px solid rgba(251, 191, 36, 0.35);
+}
+
+.source-pill.benchmark {
+  background: rgba(56, 189, 248, 0.16);
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+
+.reset-era5-btn {
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: rgba(148, 163, 184, 0.12);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.reset-era5-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.reset-era5-btn.hidden {
+  display: none;
+}
+
 .control-group {
   margin-bottom: 12px;
   padding-bottom: 12px;
